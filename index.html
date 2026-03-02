@@ -1,0 +1,588 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8">
+        <meta http-equiv="X-UA-Compatible" content="IE=edge">
+        <meta name="viewport" content="initial-scale=1,user-scalable=no,maximum-scale=1,width=device-width">
+        <meta name="mobile-web-app-capable" content="yes">
+        <meta name="apple-mobile-web-app-capable" content="yes">
+        <link rel="stylesheet" href="css/leaflet.css">
+        <link rel="stylesheet" href="css/L.Control.Layers.Tree.css">
+        <link rel="stylesheet" href="css/L.Control.Locate.min.css">
+        <link rel="stylesheet" href="css/qgis2web.css">
+        <link rel="stylesheet" href="css/fontawesome-all.min.css">
+        <link rel="stylesheet" href="css/leaflet.photon.css">
+        <link rel="stylesheet" href="css/leaflet-measure.css">
+        <style>
+        html, body, #map {
+            width: 100%;
+            height: 100%;
+            padding: 0;
+            margin: 0;
+        }
+        </style>
+        <title></title>
+    </head>
+    <body>
+        <div id="map">
+        </div>
+        <script src="js/qgis2web_expressions.js"></script>
+        <script src="js/leaflet.js"></script>
+        <script src="js/L.Control.Layers.Tree.min.js"></script>
+        <script src="js/L.Control.Locate.min.js"></script>
+        <script src="js/leaflet.rotatedMarker.js"></script>
+        <script src="js/leaflet.pattern.js"></script>
+        <script src="js/leaflet-hash.js"></script>
+        <script src="js/Autolinker.min.js"></script>
+        <script src="js/rbush.min.js"></script>
+        <script src="js/labelgun.min.js"></script>
+        <script src="js/labels.js"></script>
+        <script src="js/leaflet.photon.js"></script>
+        <script src="js/leaflet-measure.js"></script>
+        <script src="data/Suelo_INTA_LaIrene_1.js"></script>
+        <script src="data/LAIRENE_APtodo_2.js"></script>
+        <script>
+        var map = L.map('map', {
+            zoomControl:false, maxZoom:28, minZoom:1
+        })
+        var hash = new L.Hash(map);
+        map.attributionControl.setPrefix('<a href="https://github.com/tomchadwin/qgis2web" target="_blank">qgis2web</a> &middot; <a href="https://leafletjs.com" title="A JS library for interactive maps">Leaflet</a> &middot; <a href="https://qgis.org">QGIS</a>');
+        var autolinker = new Autolinker({truncate: {length: 30, location: 'smart'}});
+        // remove popup's row if "visible-with-data"
+        function removeEmptyRowsFromPopupContent(content, feature) {
+         var tempDiv = document.createElement('div');
+         tempDiv.innerHTML = content;
+         var rows = tempDiv.querySelectorAll('tr');
+         for (var i = 0; i < rows.length; i++) {
+             var td = rows[i].querySelector('td.visible-with-data');
+             var key = td ? td.id : '';
+             if (td && td.classList.contains('visible-with-data') && feature.properties[key] == null) {
+                 rows[i].parentNode.removeChild(rows[i]);
+             }
+         }
+         return tempDiv.innerHTML;
+        }
+        // modify popup if contains media
+        function addClassToPopupIfMedia(content, popup) {
+            var tempDiv = document.createElement('div');
+            tempDiv.innerHTML = content;
+            var imgTd = tempDiv.querySelector('td img');
+            if (imgTd) {
+                var src = imgTd.getAttribute('src');
+                if (/\.(jpg|jpeg|png|gif|bmp|webp|avif)$/i.test(src)) {
+                    popup._contentNode.classList.add('media');
+                    setTimeout(function() {
+                        popup.update();
+                    }, 10);
+                } else if (/\.(mp3|wav|ogg|aac)$/i.test(src)) {
+                    var audio = document.createElement('audio');
+                    audio.controls = true;
+                    audio.src = src;
+                    imgTd.parentNode.replaceChild(audio, imgTd);
+                    popup._contentNode.classList.add('media');
+                    setTimeout(function() {
+                        popup.setContent(tempDiv.innerHTML);
+                        popup.update();
+                    }, 10);
+                } else if (/\.(mp4|webm|ogg|mov)$/i.test(src)) {
+                    var video = document.createElement('video');
+                    video.controls = true;
+                    video.src = src;
+                    video.style.width = "400px";
+                    video.style.height = "300px";
+                    video.style.maxHeight = "60vh";
+                    video.style.maxWidth = "60vw";
+                    imgTd.parentNode.replaceChild(video, imgTd);
+                    popup._contentNode.classList.add('media');
+                    // Aggiorna il popup quando il video carica i metadati
+                    video.addEventListener('loadedmetadata', function() {
+                        popup.update();
+                    });
+                    setTimeout(function() {
+                        popup.setContent(tempDiv.innerHTML);
+                        popup.update();
+                    }, 10);
+                } else {
+                    popup._contentNode.classList.remove('media');
+                }
+            } else {
+                popup._contentNode.classList.remove('media');
+            }
+        }
+        var zoomControl = L.control.zoom({
+            position: 'topleft'
+        }).addTo(map);
+        L.control.locate({locateOptions: {maxZoom: 19}}).addTo(map);
+        var measureControl = new L.Control.Measure({
+            position: 'topleft',
+            primaryLengthUnit: 'meters',
+            secondaryLengthUnit: 'kilometers',
+            primaryAreaUnit: 'sqmeters',
+            secondaryAreaUnit: 'hectares'
+        });
+        measureControl.addTo(map);
+        document.getElementsByClassName('leaflet-control-measure-toggle')[0].innerHTML = '';
+        document.getElementsByClassName('leaflet-control-measure-toggle')[0].className += ' fas fa-ruler';
+        var bounds_group = new L.featureGroup([]);
+        function setBounds() {
+            if (bounds_group.getLayers().length) {
+                map.fitBounds(bounds_group.getBounds());
+            }
+        }
+        map.createPane('pane_GoogleSatelite_0');
+        map.getPane('pane_GoogleSatelite_0').style.zIndex = 400;
+        var layer_GoogleSatelite_0 = L.tileLayer('http://www.google.cn/maps/vt?lyrs=s@189&gl=cn&x={x}&y={y}&z={z}', {
+            pane: 'pane_GoogleSatelite_0',
+            opacity: 1.0,
+            attribution: '',
+            minZoom: 1,
+            maxZoom: 28,
+            minNativeZoom: 0,
+            maxNativeZoom: 18
+        });
+        layer_GoogleSatelite_0;
+        map.addLayer(layer_GoogleSatelite_0);
+        function pop_Suelo_INTA_LaIrene_1(feature, layer) {
+            var popupContent = '<table>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['OBJECTID'] !== null ? autolinker.link(String(feature.properties['OBJECTID']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">SIMBC</th>\
+                        <td class="visible-with-data" id="SIMBC">' + (feature.properties['SIMBC'] !== null ? autolinker.link(String(feature.properties['SIMBC']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">NOMBRE_UC</th>\
+                        <td class="visible-with-data" id="NOMBRE_UC">' + (feature.properties['NOMBRE_UC'] !== null ? autolinker.link(String(feature.properties['NOMBRE_UC']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">SERIE1</th>\
+                        <td class="visible-with-data" id="SERIE1">' + (feature.properties['SERIE1'] !== null ? autolinker.link(String(feature.properties['SERIE1']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">PORC1</th>\
+                        <td class="visible-with-data" id="PORC1">' + (feature.properties['PORC1'] !== null ? autolinker.link(String(feature.properties['PORC1']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">SERIE2</th>\
+                        <td class="visible-with-data" id="SERIE2">' + (feature.properties['SERIE2'] !== null ? autolinker.link(String(feature.properties['SERIE2']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">PORC2</th>\
+                        <td class="visible-with-data" id="PORC2">' + (feature.properties['PORC2'] !== null ? autolinker.link(String(feature.properties['PORC2']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">SERIE3</th>\
+                        <td class="visible-with-data" id="SERIE3">' + (feature.properties['SERIE3'] !== null ? autolinker.link(String(feature.properties['SERIE3']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">PORC3</th>\
+                        <td class="visible-with-data" id="PORC3">' + (feature.properties['PORC3'] !== null ? autolinker.link(String(feature.properties['PORC3']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">SERIE4</th>\
+                        <td class="visible-with-data" id="SERIE4">' + (feature.properties['SERIE4'] !== null ? autolinker.link(String(feature.properties['SERIE4']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">PORC4</th>\
+                        <td class="visible-with-data" id="PORC4">' + (feature.properties['PORC4'] !== null ? autolinker.link(String(feature.properties['PORC4']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">FASE1</th>\
+                        <td class="visible-with-data" id="FASE1">' + (feature.properties['FASE1'] !== null ? autolinker.link(String(feature.properties['FASE1']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">FASE2</th>\
+                        <td class="visible-with-data" id="FASE2">' + (feature.properties['FASE2'] !== null ? autolinker.link(String(feature.properties['FASE2']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">FASE3</th>\
+                        <td class="visible-with-data" id="FASE3">' + (feature.properties['FASE3'] !== null ? autolinker.link(String(feature.properties['FASE3']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">PAISAJE</th>\
+                        <td class="visible-with-data" id="PAISAJE">' + (feature.properties['PAISAJE'] !== null ? autolinker.link(String(feature.properties['PAISAJE']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">POSIC1</th>\
+                        <td class="visible-with-data" id="POSIC1">' + (feature.properties['POSIC1'] !== null ? autolinker.link(String(feature.properties['POSIC1']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">POSIC2</th>\
+                        <td class="visible-with-data" id="POSIC2">' + (feature.properties['POSIC2'] !== null ? autolinker.link(String(feature.properties['POSIC2']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">POSIC3</th>\
+                        <td class="visible-with-data" id="POSIC3">' + (feature.properties['POSIC3'] !== null ? autolinker.link(String(feature.properties['POSIC3']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">POSIC4</th>\
+                        <td class="visible-with-data" id="POSIC4">' + (feature.properties['POSIC4'] !== null ? autolinker.link(String(feature.properties['POSIC4']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">CAP_USO</th>\
+                        <td class="visible-with-data" id="CAP_USO">' + (feature.properties['CAP_USO'] !== null ? autolinker.link(String(feature.properties['CAP_USO']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">TAXO_PPAL</th>\
+                        <td class="visible-with-data" id="TAXO_PPAL">' + (feature.properties['TAXO_PPAL'] !== null ? autolinker.link(String(feature.properties['TAXO_PPAL']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">TAXO_2RIO</th>\
+                        <td class="visible-with-data" id="TAXO_2RIO">' + (feature.properties['TAXO_2RIO'] !== null ? autolinker.link(String(feature.properties['TAXO_2RIO']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">TAXO_3RIO</th>\
+                        <td class="visible-with-data" id="TAXO_3RIO">' + (feature.properties['TAXO_3RIO'] !== null ? autolinker.link(String(feature.properties['TAXO_3RIO']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                </table>';
+            var content = removeEmptyRowsFromPopupContent(popupContent, feature);
+			layer.on('popupopen', function(e) {
+				addClassToPopupIfMedia(content, e.popup);
+			});
+			layer.bindPopup(content, { maxHeight: 400 });
+        }
+
+        function style_Suelo_INTA_LaIrene_1_0(feature) {
+            switch(String(feature.properties['SIMBC'])) {
+                case 'CoSACaM':
+                    return {
+                pane: 'pane_Suelo_INTA_LaIrene_1',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(217,78,212,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'L':
+                    return {
+                pane: 'pane_Suelo_INTA_LaIrene_1',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(225,84,98,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'LAb19':
+                    return {
+                pane: 'pane_Suelo_INTA_LaIrene_1',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(120,205,67,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'No24':
+                    return {
+                pane: 'pane_Suelo_INTA_LaIrene_1',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(86,55,223,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'No34':
+                    return {
+                pane: 'pane_Suelo_INTA_LaIrene_1',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(16,153,221,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Pas11':
+                    return {
+                pane: 'pane_Suelo_INTA_LaIrene_1',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(45,203,119,1.0)',
+                interactive: true,
+            }
+                    break;
+            }
+        }
+        map.createPane('pane_Suelo_INTA_LaIrene_1');
+        map.getPane('pane_Suelo_INTA_LaIrene_1').style.zIndex = 401;
+        map.getPane('pane_Suelo_INTA_LaIrene_1').style['mix-blend-mode'] = 'normal';
+        var layer_Suelo_INTA_LaIrene_1 = new L.geoJson(json_Suelo_INTA_LaIrene_1, {
+            attribution: '',
+            interactive: true,
+            dataVar: 'json_Suelo_INTA_LaIrene_1',
+            layerName: 'layer_Suelo_INTA_LaIrene_1',
+            pane: 'pane_Suelo_INTA_LaIrene_1',
+            onEachFeature: pop_Suelo_INTA_LaIrene_1,
+            style: style_Suelo_INTA_LaIrene_1_0,
+        });
+        bounds_group.addLayer(layer_Suelo_INTA_LaIrene_1);
+        map.addLayer(layer_Suelo_INTA_LaIrene_1);
+        function pop_LAIRENE_APtodo_2(feature, layer) {
+            var popupContent = '<table>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['DN'] !== null ? autolinker.link(String(feature.properties['DN']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">AMBIENTE</th>\
+                        <td class="visible-with-data" id="AMBIENTE">' + (feature.properties['AMBIENTE'] !== null ? autolinker.link(String(feature.properties['AMBIENTE']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">lote</th>\
+                        <td class="visible-with-data" id="lote">' + (feature.properties['lote'] !== null ? autolinker.link(String(feature.properties['lote']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">HECTAREAS</th>\
+                        <td class="visible-with-data" id="HECTAREAS">' + (feature.properties['HECTAREAS'] !== null ? autolinker.link(String(feature.properties['HECTAREAS']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">PROPORCION</th>\
+                        <td class="visible-with-data" id="PROPORCION">' + (feature.properties['PROPORCION'] !== null ? autolinker.link(String(feature.properties['PROPORCION']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                </table>';
+            var content = removeEmptyRowsFromPopupContent(popupContent, feature);
+			layer.on('popupopen', function(e) {
+				addClassToPopupIfMedia(content, e.popup);
+			});
+			layer.bindPopup(content, { maxHeight: 400 });
+        }
+
+        function style_LAIRENE_APtodo_2_0(feature) {
+            switch(String(feature.properties['AMBIENTE'])) {
+                case 'ALTA':
+                    return {
+                pane: 'pane_LAIRENE_APtodo_2',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(26,150,65,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'MEDIA':
+                    return {
+                pane: 'pane_LAIRENE_APtodo_2',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(239,248,176,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'MEDIA (LOMA)':
+                    return {
+                pane: 'pane_LAIRENE_APtodo_2',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(254,226,158,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'BAJA':
+                    return {
+                pane: 'pane_LAIRENE_APtodo_2',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(254,195,121,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'BAJA (BAJO)':
+                    return {
+                pane: 'pane_LAIRENE_APtodo_2',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(253,179,103,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'BAJA (LOMA)':
+                    return {
+                pane: 'pane_LAIRENE_APtodo_2',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(240,146,85,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'MUY BAJA':
+                    return {
+                pane: 'pane_LAIRENE_APtodo_2',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(213,89,60,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'BAJO':
+                    return {
+                pane: 'pane_LAIRENE_APtodo_2',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(187,33,36,1.0)',
+                interactive: true,
+            }
+                    break;
+            }
+        }
+        map.createPane('pane_LAIRENE_APtodo_2');
+        map.getPane('pane_LAIRENE_APtodo_2').style.zIndex = 402;
+        map.getPane('pane_LAIRENE_APtodo_2').style['mix-blend-mode'] = 'normal';
+        var layer_LAIRENE_APtodo_2 = new L.geoJson(json_LAIRENE_APtodo_2, {
+            attribution: '',
+            interactive: true,
+            dataVar: 'json_LAIRENE_APtodo_2',
+            layerName: 'layer_LAIRENE_APtodo_2',
+            pane: 'pane_LAIRENE_APtodo_2',
+            onEachFeature: pop_LAIRENE_APtodo_2,
+            style: style_LAIRENE_APtodo_2_0,
+        });
+        bounds_group.addLayer(layer_LAIRENE_APtodo_2);
+        map.addLayer(layer_LAIRENE_APtodo_2);
+        var overlaysTree = [
+            {label: 'LA IRENE_AP (todo)<br /><table><tr><td style="text-align: center;"><img src="legend/LAIRENE_APtodo_2_ALTA0.png" /></td><td>ALTA</td></tr><tr><td style="text-align: center;"><img src="legend/LAIRENE_APtodo_2_MEDIA1.png" /></td><td>MEDIA</td></tr><tr><td style="text-align: center;"><img src="legend/LAIRENE_APtodo_2_MEDIALOMA2.png" /></td><td>MEDIA (LOMA)</td></tr><tr><td style="text-align: center;"><img src="legend/LAIRENE_APtodo_2_BAJA3.png" /></td><td>BAJA</td></tr><tr><td style="text-align: center;"><img src="legend/LAIRENE_APtodo_2_BAJABAJO4.png" /></td><td>BAJA (BAJO)</td></tr><tr><td style="text-align: center;"><img src="legend/LAIRENE_APtodo_2_BAJALOMA5.png" /></td><td>BAJA (LOMA)</td></tr><tr><td style="text-align: center;"><img src="legend/LAIRENE_APtodo_2_MUYBAJA6.png" /></td><td>MUY BAJA</td></tr><tr><td style="text-align: center;"><img src="legend/LAIRENE_APtodo_2_BAJO7.png" /></td><td>BAJO</td></tr></table>', layer: layer_LAIRENE_APtodo_2},
+            {label: 'Suelo_INTA_La Irene<br /><table><tr><td style="text-align: center;"><img src="legend/Suelo_INTA_LaIrene_1_CoSACaM0.png" /></td><td>CoSACaM</td></tr><tr><td style="text-align: center;"><img src="legend/Suelo_INTA_LaIrene_1_L1.png" /></td><td>L</td></tr><tr><td style="text-align: center;"><img src="legend/Suelo_INTA_LaIrene_1_LAb192.png" /></td><td>LAb19</td></tr><tr><td style="text-align: center;"><img src="legend/Suelo_INTA_LaIrene_1_No243.png" /></td><td>No24</td></tr><tr><td style="text-align: center;"><img src="legend/Suelo_INTA_LaIrene_1_No344.png" /></td><td>No34</td></tr><tr><td style="text-align: center;"><img src="legend/Suelo_INTA_LaIrene_1_Pas115.png" /></td><td>Pas11</td></tr></table>', layer: layer_Suelo_INTA_LaIrene_1},
+            {label: "Google Satelite", layer: layer_GoogleSatelite_0},]
+        var lay = L.control.layers.tree(null, overlaysTree,{
+            //namedToggle: true,
+            //selectorBack: false,
+            //closedSymbol: '&#8862; &#x1f5c0;',
+            //openedSymbol: '&#8863; &#x1f5c1;',
+            //collapseAll: 'Collapse all',
+            //expandAll: 'Expand all',
+            collapsed: false, 
+        });
+        lay.addTo(map);
+		document.addEventListener("DOMContentLoaded", function() {
+            // set new Layers List height which considers toggle icon
+            function newLayersListHeight() {
+                var layerScrollbarElement = document.querySelector('.leaflet-control-layers-scrollbar');
+                if (layerScrollbarElement) {
+                    var layersListElement = document.querySelector('.leaflet-control-layers-list');
+                    var originalHeight = layersListElement.style.height 
+                        || window.getComputedStyle(layersListElement).height;
+                    var newHeight = parseFloat(originalHeight) - 50;
+                    layersListElement.style.height = newHeight + 'px';
+                }
+            }
+            var isLayersListExpanded = true;
+            var controlLayersElement = document.querySelector('.leaflet-control-layers');
+            var toggleLayerControl = document.querySelector('.leaflet-control-layers-toggle');
+            // toggle Collapsed/Expanded and apply new Layers List height
+            toggleLayerControl.addEventListener('click', function() {
+                if (isLayersListExpanded) {
+                    controlLayersElement.classList.remove('leaflet-control-layers-expanded');
+                } else {
+                    controlLayersElement.classList.add('leaflet-control-layers-expanded');
+                }
+                isLayersListExpanded = !isLayersListExpanded;
+                newLayersListHeight()
+            });	
+			// apply new Layers List height if toggle layerstree
+			if (controlLayersElement) {
+				controlLayersElement.addEventListener('click', function(event) {
+					var toggleLayerHeaderPointer = event.target.closest('.leaflet-layerstree-header-pointer span');
+					if (toggleLayerHeaderPointer) {
+						newLayersListHeight();
+					}
+				});
+			}
+            // Collapsed/Expanded at Start to apply new height
+            setTimeout(function() {
+                toggleLayerControl.click();
+            }, 10);
+            setTimeout(function() {
+                toggleLayerControl.click();
+            }, 10);
+            // Collapsed touch/small screen
+            var isSmallScreen = window.innerWidth < 650;
+            if (isSmallScreen) {
+                setTimeout(function() {
+                    controlLayersElement.classList.remove('leaflet-control-layers-expanded');
+                    isLayersListExpanded = !isLayersListExpanded;
+                }, 500);
+            }  
+        });       
+        setBounds();
+        </script>        
+    </body>
+</html>
